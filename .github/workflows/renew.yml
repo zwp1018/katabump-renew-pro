@@ -2,7 +2,9 @@ name: Katabump Auto Renew
 
 on:
   schedule:
-    - cron: '20 0 * * *'  # 每天 UTC 0点20 (北京时间 8点20) 唤醒 Actions
+    # 纯 Cron 驱动：每月 3 号开始，每隔 4 天运行一次 (3, 7, 11, 15, 19, 23, 27, 31 号)
+    # 运行时间：UTC 0:20 (北京时间 8:20)
+    - cron: '20 0 3/4 * *'
   workflow_dispatch: # 允许手动触发
 
 jobs:
@@ -11,62 +13,31 @@ jobs:
     permissions:
       actions: write
       contents: read
+    
     steps:
-      - name: 📅 检查是否符合续期规律
-        id: check_date
-        env:
-          # 👇 保持你自己的起始日期
-          START_DATE: '2026-09-03'
-        run: |
-          CURRENT_DATE=$(date -u +%Y-%m-%d)
-          echo "设定的起始日为: $START_DATE, 今天的 UTC 日期为: $CURRENT_DATE"
-
-          START_TS=$(date -u -d "$START_DATE" +%s)
-          CURRENT_TS=$(date -u -d "$CURRENT_DATE" +%s)
-          DIFF_DAYS=$(( (CURRENT_TS - START_TS) / 86400 ))
-
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-              echo "检测到手动触发，无视日期规律，强制运行..."
-              echo "should_run=true" >> $GITHUB_OUTPUT
-          elif [ $DIFF_DAYS -lt 0 ]; then
-              echo "尚未到达设定的起始日期 ($START_DATE)，本次跳过。"
-              echo "should_run=false" >> $GITHUB_OUTPUT
-          elif [ $((DIFF_DAYS % 4)) -eq 0 ]; then
-              echo "距离起始日已过 $DIFF_DAYS 天，符合 4 天一续规律！开始准备执行环境..."
-              echo "should_run=true" >> $GITHUB_OUTPUT
-          else
-              echo "距离起始日已过 $DIFF_DAYS 天，不符合续期规律，本次安全跳过。"
-              echo "should_run=false" >> $GITHUB_OUTPUT
-          fi
-
       - name: ⬇️ 检出代码
-        if: steps.check_date.outputs.should_run == 'true'
         uses: actions/checkout@v6
 
       - name: ⚙ 设置 Python
-        if: steps.check_date.outputs.should_run == 'true'
         uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-          
+
       - name: 🛠️ 安装系统依赖和python依赖
-        if: steps.check_date.outputs.should_run == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb x11-utils xdotool scrot fonts-noto-cjk
           pip install seleniumbase requests
           seleniumbase install chromedriver
-          
+
       - name: ⚙ 设置代理 (sing-box)
-        if: steps.check_date.outputs.should_run == 'true'
         continue-on-error: true
         env:
           NODE_LINK: ${{ secrets.NODE_LINK }}
         run: |
           bash <(wget -qO- https://main.ssss.nyc.mn/setup_proxy.sh)
-          
+
       - name: 🚀 运行续期脚本
-        if: steps.check_date.outputs.should_run == 'true'
         env:
           KATABUMP_EMAIL: ${{ secrets.KATABUMP_EMAIL }}
           KATABUMP_PASSWORD: ${{ secrets.KATABUMP_PASSWORD }}
@@ -74,13 +45,12 @@ jobs:
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
         run: |
           xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" python3 app.py
-
+        
       - name: 🧹 清理旧的工作流运行记录
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # 修复点：添加了 --repo "${{ github.repository }}" 明确指定仓库，避免找不到 .git 报错
           runs=$(gh run list --repo "${{ github.repository }}" --workflow="${{ github.workflow }}" --limit=100 --json databaseId --jq '.[].databaseId')
           count=0
           for run_id in $runs; do
