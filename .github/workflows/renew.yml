@@ -2,10 +2,9 @@ name: Katabump Auto Renew
 
 on:
   schedule:
-    # 纯 Cron 驱动：每月 3 号开始，每隔 4 天运行一次 (3, 7, 11, 15, 19, 23, 27, 31 号)
-    # 运行时间：UTC 0:20 (北京时间 8:20)
-    - cron: '20 0 3/4 * *'
-  workflow_dispatch: # 允许手动触发
+    # 每天 UTC 00:20（北京时间 08:20）巡检；脚本内判断未到续期窗口则直接退出
+    - cron: '20 0 * * *'
+  workflow_dispatch:
 
 jobs:
   Renew-Katabump:
